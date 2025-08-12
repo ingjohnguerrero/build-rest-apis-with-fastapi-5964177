@@ -28,3 +28,60 @@ If no logs matches the query, return a 404 (NOT_FOUND) response.
 Don't forget to validate everything.
 
 """
+import csv
+from http import HTTPStatus
+from io import StringIO
+from fastapi import FastAPI, Request, Response
+from fastapi.responses import JSONResponse
+import db
+
+app = FastAPI()
+
+
+class NotFoundError(Exception):
+    pass
+
+
+@app.exception_handler(NotFoundError)
+async def not_found_error_handler(request: Request, exc: NotFoundError):
+    return JSONResponse(
+        status_code=HTTPStatus.NOT_FOUND,
+        content={'error': str(exc)}
+    )
+
+
+@app.get('/logs')
+def logs(request: Request, offset: int = 0, count: int = 100):
+    accepts = request.headers.get('Accept')
+
+    logs = list(db.query_logs(
+        offset=offset,
+        limit=count
+    ))
+
+    if not logs:
+        raise NotFoundError()
+
+    if accepts is not None:
+        if accepts == 'text/csv':
+            return csv_response(logs=logs)
+        else:
+            raise NotFoundError()
+
+    return logs
+
+
+def csv_response(logs: list[dict]) -> Response:
+    io = StringIO()
+    writer = csv.DictWriter(io, fieldnames=['time', 'level', 'message'])
+    writer.writeheader()
+    writer.writerows(
+        {
+            'time': log['time'].isoformat(),
+            'level': log['level'],
+            'message': log['message'],
+        }
+        for log in logs
+    )
+
+    return Response(content=io.getvalue(), media_type='text/csv')
