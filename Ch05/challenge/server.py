@@ -5,11 +5,18 @@
 """
 
 import csv
+import logging
 import math
 from datetime import datetime
 from io import StringIO
 
 from fastapi import FastAPI, Request
+
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(levelname)s - %(message)s',
+    datefmt='%Y-%m-%dT%H:%M:%S',
+)
 
 app = FastAPI()
 
@@ -39,9 +46,15 @@ def parse_csv(fp):
     prev_lat = prev_lng = None
     count = total_distance = 0
 
+    if not reader:
+        print('Houston!! no file')
+        
+
     for row in reader:
+        logging.info('row info %s', row)
+        print(f'Hello row:{row}')
         count += 1
-        time = datetime.fromisoformat(row['time'])
+        time = ''  # datetime.fromisoformat(row['time'])
         # Rows are in chronological order
         if start_time is None:
             start_time = time
@@ -62,7 +75,7 @@ def parse_csv(fp):
 @app.post('/run')
 async def run_stats(request: Request):
     data = await request.body()
-    fp = StringIO(data.decode())
+    fp = './track.csv'  # StringIO(data.decode())
     count, distance, speed = parse_csv(fp)
     out = {
         'count': count,

@@ -36,3 +36,48 @@ Validate that {id} is a valid VM id and return a JSON message:
         }
     }
 """
+
+from http import HTTPStatus
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel, Field
+import db
+
+app = FastAPI()
+
+
+class VM(BaseModel):
+    cpu_count: int = Field(gt=0)
+    mem_size_gb: int = Field(gt=0)
+    image: str = Field(min_length=2)
+
+
+@app.post('/vm/start')
+def start(vm: VM):
+    record = db.VM(
+        cpu_count=vm.cpu_count,
+        mem_size_gb=vm.mem_size_gb,
+        image=vm.image
+    )
+    key = db.insert(
+        vm=record
+    )
+    return {
+        'key': key
+    }
+
+
+@app.get('/vm/{id}/stop')
+def stop(id: str) -> VM:
+    record = db.get(
+        key=id
+    )
+
+    if record is None: 
+        raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail='VM not found')
+    
+    vm = VM(
+        cpu_count=record.cpu_count,
+        mem_size_gb=record.mem_size_gb,
+        image=record.image
+    )
+    return vm
