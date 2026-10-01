@@ -8,9 +8,10 @@ import csv
 import logging
 import math
 from datetime import datetime
+from http import HTTPStatus
 from io import StringIO
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, HTTPException
 
 logging.basicConfig(
     level=logging.INFO,
@@ -34,6 +35,7 @@ def distance(lat1, lng1, lat2, lng2):
     delta_lng = (lng1 - lng2) * lng_km
     return math.hypot(delta_lat, delta_lng)
 
+MAX_CSV_SIZE = 5 * (1 << 20)  # 5 MB
 
 def parse_csv(fp):
     """Parse CSV, returns tuple of:
@@ -45,16 +47,11 @@ def parse_csv(fp):
     start_time = end_time = None
     prev_lat = prev_lng = None
     count = total_distance = 0
-
-    if not reader:
-        print('Houston!! no file')
-        
+    logging.info('reader info %s', reader.fieldnames)
 
     for row in reader:
-        logging.info('row info %s', row)
-        print(f'Hello row:{row}')
         count += 1
-        time = ''  # datetime.fromisoformat(row['time'])
+        time = datetime.fromisoformat(row['time'])
         # Rows are in chronological order
         if start_time is None:
             start_time = time
@@ -74,12 +71,56 @@ def parse_csv(fp):
 
 @app.post('/run')
 async def run_stats(request: Request):
+    if (mime_type := request.headers['content-type']) != 'text/csv':
+        logging.error(f'bad format: {mime_type}')
+        raise HTTPException(
+            HTTPStatus.NOT_ACCEPTABLE,
+            detail='not a CSV',
+        )
+
+    if (size := int(request.headers['Content-Length'])) > MAX_CSV_SIZE:
+        logging.error(f'[run_stats] file too large: {size}')
+        raise HTTPException(
+            HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
+            detail='file too large',
+        )
+
     data = await request.body()
-    fp = './track.csv'  # StringIO(data.decode())
+    fp = StringIO(data.decode())
     count, distance, speed = parse_csv(fp)
     out = {
         'count': count,
         'distance': distance,
         'speed': speed,
     }
+    logging.info('run_stats - %s', out)
     return out
+
+
+if __name__ == '__main__':
+    from argparse import ArgumentParser
+
+    import uvicorn
+    from config import settings
+
+    parser = ArgumentParser()
+    parser.add_argument('--port', type=int, default=settings.port)
+    parser.add_argument('--log_level', type=str, default=settings.log_level)
+    args = parser.parse_args()
+    settings.update(vars(args))
+
+    if settings.port < 0 or settings.port > 65_535:
+        raise SystemExit(f'error: invalid port - {settings.port}')
+
+    uvicorn.run(
+        app,
+        port=settings.port,
+        host=settings.host,
+        log_level=settings.log_level
+    )
+
+"""
+Make it run with:
+ python server.py --port 8000 --log_level "debug"
+ post a binary to this route to make it work
+"""
